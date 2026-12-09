@@ -24,7 +24,13 @@ If (OK=1)
 	DOCUMENT TO BLOB:C525(Document;$p12)
 	
 	$pemText:=PEM From P12 ($p12;$pemData;$tPassword;3)
-	
+
+	  // Option 4 adds the certificate itself, as PEM, before the private key.
+	  // 5 is the certificate, the private key, then the other certificates (the chain).
+	$certText:=PEM From P12 ($p12;$details;$tPassword;5)
+	ASSERT:C1129(Position:C15("-----BEGIN CERTIFICATE-----";$certText)=1;"The output starts with the certificate")
+	ASSERT:C1129(Position:C15("-----BEGIN PRIVATE KEY-----";$certText)>Position:C15("-----BEGIN CERTIFICATE-----";$certText);"The private key comes after the certificate")
+
 	$fDoc:=Create document:C266("")
 	If (OK=1)
 		CLOSE DOCUMENT:C267($fDoc)

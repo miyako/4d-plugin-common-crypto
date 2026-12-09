@@ -97,7 +97,7 @@ result := PEM From P12 ( p12Data ; pemData ; password ; options )
 | `p12Data` | Blob | The raw contents of a `.p12`/`.pfx` file. |
 | `pemData` | Blob | *(by reference)* Receives the PEM-encoded output (private key, and optionally the certificate/chain) as a blob. |
 | `password` | Text | The PKCS#12 file's password. Also used as the PEM private-key encryption passphrase in the output. |
-| `options` | Longint | Bitmask. Bit 1 (`1`): include the full certificate chain (only has effect if the P12 file actually contains chain certificates). Bit 2 (`2`): also include a human-readable `X509_print` dump of each certificate's details in the output. |
+| `options` | Longint | Bitmask of what to return besides the private key. Add up the values you want: `1` the chain (the other certificates in the file), `2` a readable `X509_print` dump of the certificate (and of each chain certificate if `1` is set), `4` the certificate that matches the private key, as PEM. For example `5` is the certificate, the private key, then the chain. `0` is the private key only. Every value is listed under the example. |
 | Result | Text | The same PEM content written into `pemData`, returned as text. Empty if the P12 blob is invalid or the password is wrong. |
 
 ### Description
@@ -135,6 +135,27 @@ To get just the private key without any certificate details, pass `0` for `optio
 ```4d
 $pemText:=PEM From P12 ($p12;$pemData;$tPassword;0)
 ```
+
+To also get the certificate itself as PEM, add `4`. With `5` the output is the certificate, the private key, then the other certificates in the file (the chain), each as a PEM block:
+
+```4d
+$pemText:=PEM From P12 ($p12;$pemData;$tPassword;5)
+```
+
+The order of the output is: the `X509_print` dump of the certificate (if `2` is set), the certificate PEM (if `4` is set), the private key, then the chain (if `1` is set, each certificate preceded by its dump if `2` is set). Without `4` the certificate itself is never returned as PEM, only as a dump with `2`. The values `0` to `3` give the same output as before `4` existed. If the file has no private key, no matching certificate or no chain, that part is left out.
+
+All the values from `0` to `7`:
+
+| `options` | Output |
+|---|---|
+| `0` | The private key. |
+| `1` | The private key, then the chain. |
+| `2` | The `X509_print` dump of the certificate, then the private key. |
+| `3` | The dump of the certificate, the private key, then the chain with a dump before each certificate. |
+| `4` | The certificate PEM, then the private key. |
+| `5` | The certificate PEM, the private key, then the chain. |
+| `6` | The dump of the certificate, the certificate PEM, then the private key. |
+| `7` | The dump of the certificate, the certificate PEM, the private key, then the chain with a dump before each certificate. |
 
 ---
 
