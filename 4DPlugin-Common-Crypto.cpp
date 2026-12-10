@@ -312,7 +312,15 @@ void PluginMain(PA_long32 selector, PA_PluginParameters params)
 
 // Alistair Bates (bates.a@gmail.com)
 // Added Param4 to optionally return all X509 details,
-// and return all certificcates in the P12 file
+// and return all certificates in the P12 file
+
+// Param4 is a bitmask: 1 = add the chain, 2 = add X509_print dumps, 4 = add the certificate as PEM.
+// Output: [dump] [certificate PEM] private key [chain, each certificate preceded by its dump if 2 is set].
+// 0 to 3 are unchanged. A part the file doesn't have is left out.
+//   0 key             1 key, chain
+//   2 dump, key       3 dump, key, chain (with dumps)
+//   4 cert, key       5 cert, key, chain
+//   6 dump, cert, key 7 dump, cert, key, chain (with dumps)
 
 void PEM_From_P12(PA_PluginParameters params)
 {
@@ -358,19 +366,27 @@ void PEM_From_P12(PA_PluginParameters params)
 
                 if (pem)
                 {
+                    const int options = Param4.getIntValue();
 
-                    if (Param4.getIntValue() & 2)
+                    if (cert && (options & 2))
                     { // Print out X509 details if $4 second bit is 1
                         X509_print(pem, cert);
                     }
-                    PEM_write_bio_PrivateKey(pem, key, NULL, NULL, NULL, NULL, (void *)pass.c_str());
+                    if (cert && (options & 4))
+                    { // Write the certificate itself as PEM, before the private key, if $4 third bit (value 4) is 1
+                        PEM_write_bio_X509(pem, cert);
+                    }
+                    if (key)
+                    { // A PKCS#12 file with no private key has none to write
+                        PEM_write_bio_PrivateKey(pem, key, NULL, NULL, NULL, NULL, (void *)pass.c_str());
+                    }
 
-                    if (ca && (Param4.getIntValue() & 1))
+                    if (ca && (options & 1))
                     { // Print out all details of Certificate chain if $4 first bit is 1
                         for (i = 0; i < sk_X509_num(ca); i++)
                         {
                             xtmp = sk_X509_value(ca, i);
-                            if (Param4.getIntValue() & 2)
+                            if (options & 2)
                             {
                                 X509_print(pem, xtmp);
                             }
