@@ -1,0 +1,71 @@
+name: Non-signing Windows signing subject probe
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Observe caller subject only
+        env:
+          EXPECTED_REPOSITORY: miyako/4d-plugin-common-crypto
+          EXPECTED_REPOSITORY_ID: '37862502'
+          EXPECTED_OWNER_ID: '1725068'
+          EXPECTED_WORKFLOW_REF: miyako/4d-plugin-common-crypto/.github/workflows/windows-signing-subject-probe.yml@refs/heads/main
+        run: |
+          python3 - <<'PY'
+          import base64
+          import binascii
+          import json
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          try:
+              env = os.environ
+              expected = {
+                  "repository": env["EXPECTED_REPOSITORY"],
+                  "repository_id": env["EXPECTED_REPOSITORY_ID"],
+                  "repository_owner_id": env["EXPECTED_OWNER_ID"],
+                  "ref": "refs/heads/main",
+                  "event_name": "workflow_dispatch",
+                  "sha": env["GITHUB_SHA"],
+                  "workflow_ref": env["EXPECTED_WORKFLOW_REF"],
+                  "aud": "api://AzureADTokenExchange",
+              }
+              if (env["GITHUB_REPOSITORY"] != expected["repository"]
+                      or env["GITHUB_REPOSITORY_ID"] != expected["repository_id"]
+                      or env["GITHUB_REPOSITORY_OWNER_ID"] != expected["repository_owner_id"]
+                      or env["GITHUB_REF"] != expected["ref"]
+                      or env["GITHUB_EVENT_NAME"] != expected["event_name"]
+                      or env["GITHUB_WORKFLOW_REF"] != expected["workflow_ref"]):
+                  raise ValueError("Unexpected runner context")
+              url = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
+              if urllib.parse.urlsplit(url).scheme != "https":
+                  raise ValueError("Expected HTTPS OIDC endpoint")
+              url += ("&" if "?" in url else "?") + urllib.parse.urlencode({"audience": expected["aud"]})
+              request = urllib.request.Request(url, headers={
+                  "Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  token = json.load(response)["value"]
+              parts = token.split(".")
+              if len(parts) != 3:
+                  raise ValueError("Invalid token")
+              claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+              if any(str(claims.get(k)) != v for k, v in expected.items()):
+                  raise ValueError("Unexpected token context")
+              subject = claims.get("sub")
+              if (not isinstance(subject, str) or not subject or len(subject) > 1024
+                      or any(ord(char) < 32 or ord(char) == 127 for char in subject)):
+                  raise ValueError("Invalid subject")
+              print("Observed main-branch caller subject:", subject)
+          except (KeyError, ValueError, TypeError, OSError, urllib.error.URLError, binascii.Error):
+              raise SystemExit("OIDC subject probe failed; no token or subject was printed")
+          PY
